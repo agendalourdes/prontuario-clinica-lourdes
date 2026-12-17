@@ -5,7 +5,17 @@
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,Arial,sans-serif;background:#f4f7fa;color:#17324a;font-size:18px}
 header{background:#fff;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #dbe7f0;flex-wrap:wrap;gap:10px}
 h1{font-size:26px;margin:0}.sub{color:#5b7488;font-size:15px}
-main{max-width:1100px;margin:0 auto;padding:18px}
+main{max-width:1400px;margin:0 auto;padding:18px}
+.layout{display:grid;grid-template-columns:330px minmax(0,1fr);gap:16px;align-items:start}
+.side{position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto}
+.center{min-width:0}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+.col{background:#f8fbfe;border:1px solid #dbe7f0;border-radius:14px;padding:14px;min-width:0;overflow-wrap:anywhere}
+.col h3{margin-top:0}
+.patient.sel{outline:3px solid #1d6fb8;background:#dceefb}
+.headrow{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.quick{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.side{position:static;max-height:none}.cols{grid-template-columns:1fr}}
 .tabs{display:flex;gap:10px;margin-bottom:16px}.tabs button,.btn{font-size:18px;padding:12px 20px;border-radius:12px;border:1px solid #b9d2e6;background:#fff;cursor:pointer}
 .tabs button.on{background:#1d6fb8;color:#fff}.btn.primary{background:#1d6fb8;color:#fff}.btn.warn{background:#fff3cd;border-color:#e6c65c}
 .btn.danger{background:#fdecec;border-color:#e5a3a3}.btn:disabled{opacity:.5}
@@ -25,27 +35,33 @@ img.receita{max-width:100%;border-radius:10px}
 <main>
 <div class="tabs"><button id="tabMed" class="on" onclick="setArea('med')">Médica</button><button id="tabAdm" onclick="setArea('adm')">Administração</button></div>
 
-<section id="areaMed">
- <button id="pendingBar" class="btn warn hidden" onclick="filterPending()"></button>
- <div class="card"><div class="row">
-  <button class="btn" onclick="filterDate(today())">Hoje</button>
-  <button class="btn" onclick="filterDate('')">Todos</button>
-  <input type="date" id="datePick" style="width:auto" onchange="filterDate(this.value)">
- </div>
- <label>Buscar paciente</label><input id="search" placeholder="Digite um nome" oninput="renderList()">
- <div id="listTitle" class="muted" style="margin-top:10px"></div><div id="list"></div></div>
- <div id="ficha"></div>
-</section>
+<section id="areaMed"><div class="layout">
+ <aside class="side">
+  <button id="pendingBar" class="btn warn hidden" onclick="filterPending()"></button>
+  <div class="card"><div class="row">
+   <button class="btn" onclick="filterDate(today())">Hoje</button>
+   <button class="btn" onclick="filterDate('')">Todos</button>
+   <input type="date" id="datePick" style="width:auto" onchange="filterDate(this.value)">
+  </div>
+  <label>🔍 Buscar paciente</label><input id="search" placeholder="Digite um nome" oninput="renderList()">
+  <div id="listTitle" class="muted" style="margin-top:10px"></div><div id="list"></div></div>
+ </aside>
+ <div class="center" id="ficha"></div>
+</div></section>
 
 <section id="areaAdm" class="hidden">
  <div class="card" id="loginCard"></div>
- <div id="admPanel" class="hidden">
-  <div class="card"><h2>Cadastrar paciente</h2>
-   <label>Nome</label><input id="newName"><label>Telefone</label><input id="newPhone">
-   <p><button class="btn primary" onclick="addPatient()">Cadastrar paciente</button></p></div>
-  <div class="card"><h2>Pacientes</h2><div id="admList"></div></div>
-  <div id="admFicha"></div>
- </div>
+ <div id="admPanel" class="hidden"><div class="layout">
+  <aside class="side">
+   <div class="card"><h2>Cadastrar paciente</h2>
+    <label>Nome</label><input id="newName"><label>Telefone</label><input id="newPhone">
+    <p><button class="btn primary" onclick="addPatient()">Cadastrar paciente</button></p></div>
+   <div class="card"><h2>Pacientes</h2>
+    <label>🔍 Buscar paciente</label><input id="admSearch" placeholder="Digite um nome" oninput="renderAdm()">
+    <div id="admList"></div></div>
+  </aside>
+  <div class="center" id="admFicha"></div>
+ </div></div>
 </section>
 </main>
 <script src="config.js"></script>
@@ -91,24 +107,26 @@ function renderList(){
  if(pendingOnly)ps=ps.filter(p=>p.pending);
  if(dateFilter)ps=ps.filter(p=>p.visits.some(v=>v.date===dateFilter));
  $('listTitle').textContent=pendingOnly?'Pacientes com receita pendente':dateFilter?('Pacientes de '+fmt(dateFilter)+': '+ps.length+' · '+ps.filter(p=>p.pending).length+' com receita pendente'):'Todos os pacientes';
- $('list').innerHTML=ps.length?ps.map(p=>`<button class="patient" onclick="openPatient('${p.id}')"><span>${p.name}</span>${p.pending?'<span class="badge">Receita pendente</span>':'<span class="badge ok">Sem receita pendente</span>'}</button>`).join(''):'<p class="muted">Nenhum paciente aqui.</p>';
+ $('list').innerHTML=ps.length?ps.map(p=>`<button class="patient ${p.id===selected?'sel':''}" onclick="openPatient('${p.id}')"><span>${p.name}</span>${p.pending?'<span class="badge">Receita pendente</span>':'<span class="badge ok">Sem receita pendente</span>'}</button>`).join(''):'<p class="muted">Nenhum paciente aqui.</p>';
 }
 function filterDate(d){dateFilter=d;pendingOnly=false;renderList()}
 function filterPending(){pendingOnly=true;dateFilter='';renderList()}
-function openPatient(id){selected=id;renderFicha();window.scrollTo(0,document.body.scrollHeight)}
+function openPatient(id){selected=id;renderList();renderFicha();if(window.innerWidth<=900)$('ficha').scrollIntoView({behavior:'smooth'})}
+function goForm(id){const el=$(id);if(el){el.scrollIntoView({behavior:'smooth',block:'start'});const f=el.querySelector('input,select,textarea');if(f)setTimeout(()=>f.focus(),350)}}
 function fichaHTML(p,adm){
  const lv=lastVisit(p), rx=[...p.prescriptions].sort((a,b)=>b.date.localeCompare(a.date))[0];
- return `<div class="card"><div class="big">${p.name}</div><div class="muted">${p.phone||''}</div>
+ return `<div class="card"><div class="headrow"><div><div class="big">${p.name}</div><div class="muted">${p.phone||''}</div></div>
+ ${adm?`<div class="quick"><button class="btn primary" onclick="goForm('formVisit')">Novo atendimento</button><button class="btn primary" onclick="goForm('formRx')">Nova receita</button><button class="btn primary" onclick="goForm('formApp')">Registrar aplicação</button></div>`:''}</div>
  ${p.pending?`<p><span class="badge">Receita pendente</span></p><p><button class="btn primary" onclick="markDone('${p.id}')">Já fiz a receita</button></p>`:''}
  <div class="grid"><div class="card"><h3>Último atendimento</h3>${lv?`<p><b>${lv.type}</b> — ${fmt(lv.date)}</p><p>${lv.desc||''}</p>`:'<p class="muted">Nenhum.</p>'}</div>
  <div class="card"><h3>Receita mais recente</h3>${rx?`<p>${fmt(rx.date)}</p>${rx.text?`<p>${rx.text}</p>`:''}${rx.file?fileHTML(rx.file):''}`:'<p class="muted">Nenhuma.</p>'}</div></div>
- <h3>Atendimentos</h3>${p.visits.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(v=>`<p><b>${fmt(v.date)}</b> — ${v.type}: ${v.desc||''} ${adm?`<button class="btn danger" onclick="delItem('${p.id}','visits','${v.id}')">Excluir</button>`:''}</p>`).join('')||'<p class="muted">Nenhum.</p>'}
- <h3>Receitas</h3>${p.prescriptions.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(r=>`<div class="card"><p><b>${fmt(r.date)}</b></p>${r.text?`<p>${r.text}</p>`:''}${r.file?fileHTML(r.file):''}${adm?`<p><button class="btn" onclick="editRx('${p.id}','${r.id}')">Editar receita</button> <button class="btn danger" onclick="delItem('${p.id}','prescriptions','${r.id}')">Excluir</button></p>`:''}</div>`).join('')||'<p class="muted">Nenhuma.</p>'}
- <h3>Aplicações</h3>${p.applications.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(a=>`<p><b>${fmt(a.date)}</b> — ${a.desc||''} ${adm?`<button class="btn danger" onclick="delItem('${p.id}','applications','${a.id}')">Excluir</button>`:''}</p>`).join('')||'<p class="muted">Nenhuma.</p>'}
+ <div class="cols"><div class="col"><h3>Atendimentos</h3>${p.visits.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(v=>`<p><b>${fmt(v.date)}</b> — ${v.type}: ${v.desc||''} ${adm?`<button class="btn danger" onclick="delItem('${p.id}','visits','${v.id}')">Excluir</button>`:''}</p>`).join('')||'<p class="muted">Nenhum.</p>'}</div>
+ <div class="col"><h3>Receitas</h3>${p.prescriptions.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(r=>`<div class="card"><p><b>${fmt(r.date)}</b></p>${r.text?`<p>${r.text}</p>`:''}${r.file?fileHTML(r.file):''}${adm?`<p><button class="btn" onclick="editRx('${p.id}','${r.id}')">Editar receita</button> <button class="btn danger" onclick="delItem('${p.id}','prescriptions','${r.id}')">Excluir</button></p>`:''}</div>`).join('')||'<p class="muted">Nenhuma.</p>'}</div>
+ <div class="col"><h3>Aplicações</h3>${p.applications.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(a=>`<p><b>${fmt(a.date)}</b> — ${a.desc||''} ${adm?`<button class="btn danger" onclick="delItem('${p.id}','applications','${a.id}')">Excluir</button>`:''}</p>`).join('')||'<p class="muted">Nenhuma.</p>'}</div></div>
  ${adm?admForms(p):''}</div>`;
 }
 function fileHTML(f){return f.type&&f.type.startsWith('image/')?`<img class="receita" src="${f.data}">`:`<p><a href="${f.data}" download="${f.name||'receita'}">Abrir arquivo da receita</a></p>`}
-function renderFicha(){const p=state.patients.find(x=>x.id===selected);$('ficha').innerHTML=p?fichaHTML(p,false):''}
+function renderFicha(){const p=state.patients.find(x=>x.id===selected);$('ficha').innerHTML=p?fichaHTML(p,false):'<div class="card"><p class="muted">Toque no nome de um paciente ao lado para ver a ficha dele aqui.</p></div>'}
 async function markDone(id){const p=state.patients.find(x=>x.id===id);p.pending=false;await save();renderAll();alert('Pronto! Receita marcada como feita.')}
 function renderAdm(){
  $('loginCard').innerHTML=admLogged?'<p>Administração aberta. <button class="btn" onclick="logout()">Sair</button></p>':
@@ -117,9 +135,10 @@ function renderAdm(){
    <p><button class="btn primary" onclick="login()">${state.admin?'Entrar':'Criar e entrar'}</button></p>`;
  $('admPanel').classList.toggle('hidden',!admLogged);
  if(!admLogged)return;
- $('admList').innerHTML=state.patients.map(p=>`<button class="patient" onclick="admOpen('${p.id}')"><span>${p.name}</span>${p.pending?'<span class="badge">Receita pendente</span>':''}</button>`).join('');
+ const aq=(($('admSearch')||{}).value||'').toLowerCase();
+ $('admList').innerHTML=state.patients.filter(p=>p.name.toLowerCase().includes(aq)).map(p=>`<button class="patient ${p.id===selected?'sel':''}" onclick="admOpen('${p.id}')"><span>${p.name}</span>${p.pending?'<span class="badge">Receita pendente</span>':''}</button>`).join('');
  const p=state.patients.find(x=>x.id===selected);
- $('admFicha').innerHTML=p?fichaHTML(p,true):'';
+ $('admFicha').innerHTML=p?fichaHTML(p,true):'<div class="card"><p class="muted">Toque no nome de um paciente ao lado para abrir a ficha dele aqui, ou cadastre um paciente novo.</p></div>';
 }
 async function login(){
  const login=$('login').value.trim(),pass=$('pass').value;
@@ -130,7 +149,7 @@ async function login(){
  admLogged=true;sessionStorage.setItem('adm','1');renderAll();
 }
 function logout(){admLogged=false;sessionStorage.removeItem('adm');renderAll()}
-function admOpen(id){selected=id;renderAdm()}
+function admOpen(id){selected=id;renderAdm();if(window.innerWidth<=900)$('admFicha').scrollIntoView({behavior:'smooth'})}
 async function addPatient(){
  const name=$('newName').value.trim(),phone=$('newPhone').value.trim();
  if(!name)return alert('Digite o nome.');
@@ -141,14 +160,14 @@ function admForms(p){return `<hr><h3>Editar paciente</h3>
  <label>Nome</label><input id="eName" value="${p.name.replace(/"/g,'&quot;')}"><label>Telefone</label><input id="ePhone" value="${(p.phone||'').replace(/"/g,'&quot;')}">
  <p><button class="btn" onclick="savePatient('${p.id}')">Salvar</button> <button class="btn danger" onclick="delPatient('${p.id}')">Excluir paciente</button></p>
  <p><label><input type="checkbox" id="ePending" style="width:auto" ${p.pending?'checked':''} onchange="togglePending('${p.id}',this.checked)"> Receita pendente</label></p>
- <h3>Registrar atendimento</h3><label>Tipo</label><select id="vType"><option>consulta</option><option>retorno</option><option>aplicação</option></select>
+ <h3 id="formVisit">Registrar atendimento</h3><label>Tipo</label><select id="vType"><option>consulta</option><option>retorno</option><option>aplicação</option></select>
  <label>Data</label><input type="date" id="vDate" value="${today()}"><label>O que aconteceu</label><textarea id="vDesc" rows="3"></textarea>
  <p><button class="btn primary" onclick="addVisit('${p.id}')">Salvar atendimento</button></p>
- <h3>Adicionar receita</h3><label>Data</label><input type="date" id="rDate" value="${today()}">
+ <h3 id="formRx">Adicionar receita</h3><label>Data</label><input type="date" id="rDate" value="${today()}">
  <label>Receita digitada</label><textarea id="rText" rows="4"></textarea>
  <label>Foto ou PDF da receita</label><input type="file" id="rFile" accept="image/*,.pdf">
  <p><button class="btn primary" onclick="addRx('${p.id}')">Salvar receita</button></p>
- <h3>Registrar aplicação</h3><label>Data</label><input type="date" id="aDate" value="${today()}">
+ <h3 id="formApp">Registrar aplicação</h3><label>Data</label><input type="date" id="aDate" value="${today()}">
  <label>O que foi aplicado</label><input id="aDesc">
  <p><button class="btn primary" onclick="addApp('${p.id}')">Salvar aplicação</button></p>`}
 async function savePatient(id){const p=state.patients.find(x=>x.id===id);p.name=$('eName').value.trim();p.phone=$('ePhone').value.trim();await save();renderAll()}

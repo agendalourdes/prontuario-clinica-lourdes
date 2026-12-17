@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clínica Lourdes — Prontuário</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Arial,sans-serif;background:#f4f7fa;color:#17324a;font-size:18px}
+header{background:#fff;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #dbe7f0;flex-wrap:wrap;gap:10px}
+h1{font-size:26px;margin:0}.sub{color:#5b7488;font-size:15px}
+main{max-width:1100px;margin:0 auto;padding:18px}
+.tabs{display:flex;gap:10px;margin-bottom:16px}.tabs button,.btn{font-size:18px;padding:12px 20px;border-radius:12px;border:1px solid #b9d2e6;background:#fff;cursor:pointer}
+.tabs button.on{background:#1d6fb8;color:#fff}.btn.primary{background:#1d6fb8;color:#fff}.btn.warn{background:#fff3cd;border-color:#e6c65c}
+.btn.danger{background:#fdecec;border-color:#e5a3a3}.btn:disabled{opacity:.5}
+.card{background:#fff;border:1px solid #dbe7f0;border-radius:16px;padding:18px;margin-bottom:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+input,select,textarea{font-size:18px;padding:12px;border:1px solid #b9d2e6;border-radius:10px;width:100%}
+label{display:block;margin:10px 0 4px;font-weight:600}
+.patient{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;font-size:20px;padding:16px;margin:8px 0;border-radius:14px;border:1px solid #dbe7f0;background:#eef5fb;cursor:pointer}
+.badge{background:#f5b301;color:#3a2c00;border-radius:999px;padding:4px 12px;font-size:15px;font-weight:700}
+.badge.ok{background:#dff3e4;color:#14532d}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:700px){.grid{grid-template-columns:1fr}}
+.big{font-size:30px;margin:4px 0}.muted{color:#5b7488}.hidden{display:none}
+#pendingBar{width:100%;text-align:left}
+img.receita{max-width:100%;border-radius:10px}
+</style></head><body>
+<header><div><h1>✚ Clínica Lourdes</h1><div class="sub">Prontuário</div></div><div id="sync" class="sub"></div></header>
+<main>
+<div class="tabs"><button id="tabMed" class="on" onclick="setArea('med')">Médica</button><button id="tabAdm" onclick="setArea('adm')">Administração</button></div>
+
+<section id="areaMed">
+ <button id="pendingBar" class="btn warn hidden" onclick="filterPending()"></button>
+ <div class="card"><div class="row">
+  <button class="btn" onclick="filterDate(today())">Hoje</button>
+  <button class="btn" onclick="filterDate('')">Todos</button>
+  <input type="date" id="datePick" style="width:auto" onchange="filterDate(this.value)">
+ </div>
+ <label>Buscar paciente</label><input id="search" placeholder="Digite um nome" oninput="renderList()">
+ <div id="listTitle" class="muted" style="margin-top:10px"></div><div id="list"></div></div>
+ <div id="ficha"></div>
+</section>
+
+<section id="areaAdm" class="hidden">
+ <div class="card" id="loginCard"></div>
+ <div id="admPanel" class="hidden">
+  <div class="card"><h2>Cadastrar paciente</h2>
+   <label>Nome</label><input id="newName"><label>Telefone</label><input id="newPhone">
+   <p><button class="btn primary" onclick="addPatient()">Cadastrar paciente</button></p></div>
+  <div class="card"><h2>Pacientes</h2><div id="admList"></div></div>
+  <div id="admFicha"></div>
+ </div>
+</section>
+</main>
+<script src="config.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const today=()=>new Date().toISOString().slice(0,10);
+const fmt=d=>d?d.split('-').reverse().join('/'):'—';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+let state=null, area='med', dateFilter='', pendingOnly=false, selected=null, admLogged=sessionStorage.getItem('adm')==='1';
+const seed=()=>({admin:null,patients:[{id:'luisa-exemplo',name:'Luísa Exemplo (paciente fictícia)',phone:'(31) 90000-0000',pending:true,
+ visits:[{id:uid(),type:'consulta',date:'2026-11-12',desc:'Primeira consulta. Histórico revisado e retorno programado.'},{id:uid(),type:'retorno',date:'2026-12-12',desc:'Retorno de exemplo.'}],
+ prescriptions:[{id:uid(),date:'2026-12-10',text:'Receita de exemplo (fictícia).',file:null}],
+ applications:[{id:uid(),date:'2026-12-12',desc:'Aplicação de exemplo (fictícia).'}]}]});
+async function hash(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+const cfg=window.PRONTO_CONFIG||{};
+const cloud=!!(cfg.supabaseUrl&&cfg.supabaseAnonKey);
+async function load(){
+ if(cloud){
+  const r=await fetch(cfg.supabaseUrl+'/rest/v1/prontuario_state?id=eq.1&select=data',{headers:{apikey:cfg.supabaseAnonKey,Authorization:'Bearer '+cfg.supabaseAnonKey}});
+  const rows=await r.json();
+  if(rows.length&&rows[0].data){state=rows[0].data}else{state=seed();await save()}
+  $('sync').textContent='Dados salvos na nuvem ✓';
+ }else{
+  state=JSON.parse(localStorage.getItem('prontuario')||'null')||seed();
+  $('sync').textContent='Modo local (configurar nuvem)';
+ }
+ renderAll();
+}
+async function save(){
+ if(cloud){
+  await fetch(cfg.supabaseUrl+'/rest/v1/prontuario_state',{method:'POST',headers:{apikey:cfg.supabaseAnonKey,Authorization:'Bearer '+cfg.supabaseAnonKey,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates'},body:JSON.stringify({id:1,data:state})});
+ }else localStorage.setItem('prontuario',JSON.stringify(state));
+}
+function setArea(a){area=a;$('areaMed').classList.toggle('hidden',a!=='med');$('areaAdm').classList.toggle('hidden',a!=='adm');$('tabMed').classList.toggle('on',a==='med');$('tabAdm').classList.toggle('on',a==='adm');renderAll()}
+function lastVisit(p){return [...p.visits].sort((a,b)=>b.date.localeCompare(a.date))[0]}
+function renderAll(){renderList();renderFicha();renderAdm()}
+function renderList(){
+ const q=($('search').value||'').toLowerCase();
+ const pend=state.patients.filter(p=>p.pending);
+ const bar=$('pendingBar');bar.classList.toggle('hidden',!pend.length);
+ bar.textContent='⚠ '+pend.length+' receita(s) pendente(s) — toque para ver quem é';
+ let ps=state.patients.filter(p=>p.name.toLowerCase().includes(q));
+ if(pendingOnly)ps=ps.filter(p=>p.pending);
+ if(dateFilter)ps=ps.filter(p=>p.visits.some(v=>v.date===dateFilter));
+ $('listTitle').textContent=pendingOnly?'Pacientes com receita pendente':dateFilter?('Pacientes de '+fmt(dateFilter)+': '+ps.length+' · '+ps.filter(p=>p.pending).length+' com receita pendente'):'Todos os pacientes';
+ $('list').innerHTML=ps.length?ps.map(p=>`<button class="patient" onclick="openPatient('${p.id}')"><span>${p.name}</span>${p.pending?'<span class="badge">Receita pendente</span>':'<span class="badge ok">Sem receita pendente</span>'}</button>`).join(''):'<p class="muted">Nenhum paciente aqui.</p>';
+}
+function filterDate(d){dateFilter=d;pendingOnly=false;renderList()}
+function filterPending(){pendingOnly=true;dateFilter='';renderList()}
+function openPatient(id){selected=id;renderFicha();window.scrollTo(0,document.body.scrollHeight)}
+function fichaHTML(p,adm){
+ const lv=lastVisit(p), rx=[...p.prescriptions].sort((a,b)=>b.date.localeCompare(a.date))[0];
+ return `<div class="card"><div class="big">${p.name}</div><div class="muted">${p.phone||''}</div>
+ ${p.pending?`<p><span class="badge">Receita pendente</span></p><p><button class="btn primary" onclick="markDone('${p.id}')">Já fiz a receita</button></p>`:''}
+ <div class="grid"><div class="card"><h3>Último atendimento</h3>${lv?`<p><b>${lv.type}</b> — ${fmt(lv.date)}</p><p>${lv.desc||''}</p>`:'<p class="muted">Nenhum.</p>'}</div>
+ <div class="card"><h3>Receita mais recente</h3>${rx?`<p>${fmt(rx.date)}</p>${rx.text?`<p>${rx.text}</p>`:''}${rx.file?fileHTML(rx.file):''}`:'<p class="muted">Nenhuma.</p>'}</div></div>
+ <h3>Atendimentos</h3>${p.visits.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(v=>`<p><b>${fmt(v.date)}</b> — ${v.type}: ${v.desc||''} ${adm?`<button class="btn danger" onclick="delItem('${p.id}','visits','${v.id}')">Excluir</button>`:''}</p>`).join('')||'<p class="muted">Nenhum.</p>'}
+ <h3>Receitas</h3>${p.prescriptions.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(r=>`<div class="card"><p><b>${fmt(r.date)}</b></p>${r.text?`<p>${r.text}</p>`:''}${r.file?fileHTML(r.file):''}${adm?`<p><button class="btn" onclick="editRx('${p.id}','${r.id}')">Editar receita</button> <button class="btn danger" onclick="delItem('${p.id}','prescriptions','${r.id}')">Excluir</button></p>`:''}</div>`).join('')||'<p class="muted">Nenhuma.</p>'}
+ <h3>Aplicações</h3>${p.applications.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(a=>`<p><b>${fmt(a.date)}</b> — ${a.desc||''} ${adm?`<button class="btn danger" onclick="delItem('${p.id}','applications','${a.id}')">Excluir</button>`:''}</p>`).join('')||'<p class="muted">Nenhuma.</p>'}
+ ${adm?admForms(p):''}</div>`;
+}
+function fileHTML(f){return f.type&&f.type.startsWith('image/')?`<img class="receita" src="${f.data}">`:`<p><a href="${f.data}" download="${f.name||'receita'}">Abrir arquivo da receita</a></p>`}
+function renderFicha(){const p=state.patients.find(x=>x.id===selected);$('ficha').innerHTML=p?fichaHTML(p,false):''}
+async function markDone(id){const p=state.patients.find(x=>x.id===id);p.pending=false;await save();renderAll();alert('Pronto! Receita marcada como feita.')}
+function renderAdm(){
+ $('loginCard').innerHTML=admLogged?'<p>Administração aberta. <button class="btn" onclick="logout()">Sair</button></p>':
+  `<h2>${state.admin?'Entrar na Administração':'Primeiro acesso: criar login e senha'}</h2>
+   <label>Login</label><input id="login"><label>Senha</label><input id="pass" type="password">
+   <p><button class="btn primary" onclick="login()">${state.admin?'Entrar':'Criar e entrar'}</button></p>`;
+ $('admPanel').classList.toggle('hidden',!admLogged);
+ if(!admLogged)return;
+ $('admList').innerHTML=state.patients.map(p=>`<button class="patient" onclick="admOpen('${p.id}')"><span>${p.name}</span>${p.pending?'<span class="badge">Receita pendente</span>':''}</button>`).join('');
+ const p=state.patients.find(x=>x.id===selected);
+ $('admFicha').innerHTML=p?fichaHTML(p,true):'';
+}
+async function login(){
+ const login=$('login').value.trim(),pass=$('pass').value;
+ if(!login||!pass)return alert('Preencha login e senha.');
+ const h=await hash(login+':'+pass);
+ if(!state.admin){state.admin={login,hash:h};await save()}
+ else if(state.admin.login!==login||state.admin.hash!==h)return alert('Login ou senha não conferem.');
+ admLogged=true;sessionStorage.setItem('adm','1');renderAll();
+}
+function logout(){admLogged=false;sessionStorage.removeItem('adm');renderAll()}
+function admOpen(id){selected=id;renderAdm()}
+async function addPatient(){
+ const name=$('newName').value.trim(),phone=$('newPhone').value.trim();
+ if(!name)return alert('Digite o nome.');
+ const p={id:uid(),name,phone,pending:false,visits:[],prescriptions:[],applications:[]};
+ state.patients.push(p);selected=p.id;$('newName').value='';$('newPhone').value='';await save();renderAll();
+}
+function admForms(p){return `<hr><h3>Editar paciente</h3>
+ <label>Nome</label><input id="eName" value="${p.name.replace(/"/g,'&quot;')}"><label>Telefone</label><input id="ePhone" value="${(p.phone||'').replace(/"/g,'&quot;')}">
+ <p><button class="btn" onclick="savePatient('${p.id}')">Salvar</button> <button class="btn danger" onclick="delPatient('${p.id}')">Excluir paciente</button></p>
+ <p><label><input type="checkbox" id="ePending" style="width:auto" ${p.pending?'checked':''} onchange="togglePending('${p.id}',this.checked)"> Receita pendente</label></p>
+ <h3>Registrar atendimento</h3><label>Tipo</label><select id="vType"><option>consulta</option><option>retorno</option><option>aplicação</option></select>
+ <label>Data</label><input type="date" id="vDate" value="${today()}"><label>O que aconteceu</label><textarea id="vDesc" rows="3"></textarea>
+ <p><button class="btn primary" onclick="addVisit('${p.id}')">Salvar atendimento</button></p>
+ <h3>Adicionar receita</h3><label>Data</label><input type="date" id="rDate" value="${today()}">
+ <label>Receita digitada</label><textarea id="rText" rows="4"></textarea>
+ <label>Foto ou PDF da receita</label><input type="file" id="rFile" accept="image/*,.pdf">
+ <p><button class="btn primary" onclick="addRx('${p.id}')">Salvar receita</button></p>
+ <h3>Registrar aplicação</h3><label>Data</label><input type="date" id="aDate" value="${today()}">
+ <label>O que foi aplicado</label><input id="aDesc">
+ <p><button class="btn primary" onclick="addApp('${p.id}')">Salvar aplicação</button></p>`}
+async function savePatient(id){const p=state.patients.find(x=>x.id===id);p.name=$('eName').value.trim();p.phone=$('ePhone').value.trim();await save();renderAll()}
+async function delPatient(id){if(!confirm('Excluir este paciente e tudo dele?'))return;state.patients=state.patients.filter(x=>x.id!==id);selected=null;await save();renderAll()}
+async function togglePending(id,v){state.patients.find(x=>x.id===id).pending=v;await save();renderAll()}
+async function addVisit(id){const p=state.patients.find(x=>x.id===id);p.visits.push({id:uid(),type:$('vType').value,date:$('vDate').value,desc:$('vDesc').value});await save();renderAll()}
+async function addApp(id){const p=state.patients.find(x=>x.id===id);p.applications.push({id:uid(),date:$('aDate').value,desc:$('aDesc').value});await save();renderAll()}
+function readFile(input){return new Promise(res=>{const f=input.files[0];if(!f)return res(null);if(f.size>3*1024*1024){alert('Arquivo grande demais (máx. 3 MB).');return res(null)}const r=new FileReader();r.onload=()=>res({name:f.name,type:f.type,data:r.result});r.readAsDataURL(f)})}
+async function addRx(id){const p=state.patients.find(x=>x.id===id);const file=await readFile($('rFile'));p.prescriptions.push({id:uid(),date:$('rDate').value,text:$('rText').value,file});await save();renderAll()}
+async function editRx(pid,rid){const p=state.patients.find(x=>x.id===pid),r=p.prescriptions.find(x=>x.id===rid);const t=prompt('Receita digitada:',r.text||'');if(t===null)return;r.text=t;await save();renderAll()}
+async function delItem(pid,kind,id){if(!confirm('Excluir?'))return;const p=state.patients.find(x=>x.id===pid);p[kind]=p[kind].filter(x=>x.id!==id);await save();renderAll()}
+load();
+</script></body></html>
